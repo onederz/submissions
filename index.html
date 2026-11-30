@@ -807,6 +807,9 @@
       width: 100%;
     }
     .detail-delete-btn:active { transform: scale(0.98); background: #FFD5D5; }
+    .detail-edit-btn { border-color: #D9E9FF; background: #EAF3FF; color: var(--blue); }
+    .detail-edit-btn:active { background: #D9E9FF; }
+    .detail-modal-body .section-title { margin-top: 16px; }
 
     /* ---- photo modal ---- */
     .photo-modal-overlay {
@@ -1755,8 +1758,8 @@
                   ${STATUSES.map(s => `<option value="${s}" ${rec.status === s ? 'selected' : ''}>${s}</option>`).join('')}
                 </select>
               </div>
-              <button class="detail-delete-btn" id="onz-detail-delete">
-                ${fi('trash', 'r')} Delete this record
+              <button class="detail-delete-btn detail-edit-btn" id="onz-detail-edit">
+                ${fi('edit', 'r')} Edit this record
               </button>
             </div>
           </div>
@@ -1793,22 +1796,143 @@
       }
     });
 
-    const delBtn = overlay.querySelector('#onz-detail-delete');
-    if (delBtn) delBtn.addEventListener('click', async () => {
-      if (!confirm('Delete this record?')) return;
-      try {
-        await deleteRecord(rec.id);
-        closeModal();
-        rerenderPanelOnly();
-      } catch (err) {
-        alert('Could not delete: ' + err.message);
-      }
+    const editBtn = overlay.querySelector('#onz-detail-edit');
+    if (editBtn) editBtn.addEventListener('click', () => {
+      openEditForm(overlay, rec, closeModal);
     });
 
     function onKey(e) { if (e.key === 'Escape') { closeModal(); document.removeEventListener('keydown', onKey); } }
     document.addEventListener('keydown', onKey);
 
     document.body.appendChild(overlay);
+  }
+
+  // ---------- edit record ----------
+  function toInputValue(type, v) {
+    if (v === undefined || v === null || v === '') return '';
+    v = String(v);
+    if (type === 'date') {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+      const d = new Date(v);
+      if (isNaN(d)) return '';
+      const p = n => String(n).padStart(2, '0');
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    }
+    if (type === 'datetime-local') {
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) && !/[zZ]|[+-]\d{2}:\d{2}$/.test(v)) return v.slice(0, 16);
+      const d = new Date(v);
+      if (isNaN(d)) return '';
+      const p = n => String(n).padStart(2, '0');
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    return v;
+  }
+
+  function renderEditField(f, rec) {
+    const val = toInputValue(f.type, rec[f.name]);
+    let control;
+    if (f.type === 'textarea') {
+      control = `<textarea name="${f.name}" rows="${f.full ? 4 : 3}" placeholder="${escapeHtml(f.placeholder || '')}">${escapeHtml(val)}</textarea>`;
+    } else if (f.type === 'select') {
+      const opts = (f.options || []).slice();
+      if (val && !opts.includes(val)) opts.push(val);
+      control = `<select name="${f.name}"><option value="">Select…</option>${opts.map(o => `<option value="${escapeHtml(o)}" ${o === val ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select>`;
+    } else if (f.type === 'date' || f.type === 'datetime-local') {
+      control = `<input type="${f.type}" name="${f.name}" value="${escapeHtml(val)}">`;
+    } else {
+      control = `<input type="text" name="${f.name}" placeholder="${escapeHtml(f.placeholder || '')}" value="${escapeHtml(val)}">`;
+    }
+    return `
+      <div class="field ${f.full ? 'full' : ''}">
+        <label>${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
+        ${control}
+      </div>`;
+  }
+
+  function openEditForm(overlay, rec, closeModal) {
+    const t = topic();
+    const body = overlay.querySelector('.detail-modal-body');
+    if (!body) return;
+
+    const grouped = {};
+    t.fields.forEach(f => {
+      if (f.type === 'photo') return; // existing photo is kept as-is
+      (grouped[f.section] = grouped[f.section] || []).push(f);
+    });
+    const sectionOrder = Object.keys(grouped).map(Number).sort((a, b) => a - b);
+
+    let html = '';
+    sectionOrder.forEach(num => {
+      html += `<div class="section-title" data-num="${num}">${escapeHtml(t.sections[num - 1] || ('Section ' + num))}</div>`;
+      let buffer = [];
+      const flush = () => {
+        if (!buffer.length) return;
+        html += `<div class="field-row">${buffer.map(f => renderEditField(f, rec)).join('')}</div>`;
+        buffer = [];
+      };
+      grouped[num].forEach(f => {
+        if (f.full) { flush(); html += `<div class="field-row">${renderEditField(f, rec)}</div>`; }
+        else { buffer.push(f); if (buffer.length === 2) flush(); }
+      });
+      flush();
+    });
+
+    const statusTitle = t.sections[t.statusSection - 1] || 'Status';
+    html += `
+      <div class="section-title" data-num="${t.statusSection}">${escapeHtml(statusTitle)}</div>
+      <div class="field-row"><div class="field full">
+        <select name="__status">
+          ${STATUSES.map(s => `<option value="${s}" ${rec.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>
+      </div></div>
+      <div class="submit-row">
+        <button type="submit" class="btn-primary" id="onz-edit-save">${fi('check', 'r')} Save changes</button>
+        <button type="button" class="btn-secondary" id="onz-edit-cancel">Cancel</button>
+        <span class="form-msg" id="onz-edit-msg"></span>
+      </div>`;
+
+    body.innerHTML = `<form id="onz-edit-form" novalidate>${html}</form>`;
+    body.scrollTop = 0;
+
+    const form = body.querySelector('#onz-edit-form');
+    const msg = body.querySelector('#onz-edit-msg');
+    body.querySelector('#onz-edit-cancel').addEventListener('click', () => {
+      closeModal();
+      openDetailModal(rec.id);
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const missing = t.fields.filter(f => f.required && f.type !== 'photo' && !String(fd.get(f.name) || '').trim()).map(f => f.label);
+      if (missing.length) {
+        msg.style.color = 'var(--red)';
+        msg.textContent = 'Please fill in: ' + missing.join(', ');
+        return;
+      }
+      const updated = Object.assign({}, rec);
+      t.fields.forEach(f => {
+        if (f.type === 'photo') return;
+        const v = fd.get(f.name);
+        updated[f.name] = v === null || v === undefined ? '' : String(v);
+      });
+      updated.status = fd.get('__status') || rec.status;
+      updated.needGMSupport = updated.status === 'Need GM Support' ? 'Yes' : 'No';
+
+      const btn = body.querySelector('#onz-edit-save');
+      btn.disabled = true;
+      msg.style.color = 'var(--blue)';
+      msg.textContent = 'Saving…';
+      try {
+        await updateRecord(updated);
+        closeModal();
+        rerenderPanelOnly();
+      } catch (err) {
+        msg.style.color = 'var(--red)';
+        msg.textContent = 'Could not save: ' + err.message;
+        btn.disabled = false;
+      }
+    });
   }
 
   function labelFor(rec) {
