@@ -522,6 +522,9 @@
       margin-bottom: 18px;
     }
     .log-controls input { grid-column: 1 / -1; }
+    .log-controls input[type="date"] { grid-column: auto; }
+    .log-date-label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--ink-mute); min-width: 0; }
+    .log-controls .log-date-clear { grid-column: 1 / -1; justify-self: start; padding: 6px 12px; font-size: 12.5px; }
 
     .log-controls input,
     .log-controls select {
@@ -1424,7 +1427,7 @@
   let records = [];
   let loaded = false;
   let activeTab = 'form';
-  let logFilters = { search: '', status: '' };
+  let logFilters = { search: '', status: '', from: '', to: '' };
   let pendingStatusPill = 'Not Yet Solved';
   let connError = '';
   let pendingPhoto = null;
@@ -1980,7 +1983,7 @@
     activeTopic = key;
     try { localStorage.setItem(TOPIC_STORAGE_KEY, key); } catch (e) {}
     activeTab = 'form';
-    logFilters = { search: '', status: '' };
+    logFilters = { search: '', status: '', from: '', to: '' };
     pendingStatusPill = 'Not Yet Solved';
     resetPhotoState();
     loaded = false;
@@ -2365,6 +2368,12 @@
   function filteredRecords() {
     return records.filter(c => {
       if (logFilters.status && c.status !== logFilters.status) return false;
+      if (logFilters.from || logFilters.to) {
+        const sd = toInputValue('date', c.createdAt);
+        if (!sd) return false;
+        if (logFilters.from && sd < logFilters.from) return false;
+        if (logFilters.to && sd > logFilters.to) return false;
+      }
       if (logFilters.search) {
         const q = logFilters.search.toLowerCase();
         const hay = [
@@ -2407,6 +2416,13 @@
             <option value="">All statuses</option>
             ${STATUSES.map(s => `<option value="${s}" ${logFilters.status === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
+          <label class="log-date-label">Submitted from
+            <input type="date" id="onz-filter-from" value="${escapeHtml(logFilters.from)}">
+          </label>
+          <label class="log-date-label">Submitted to
+            <input type="date" id="onz-filter-to" value="${escapeHtml(logFilters.to)}">
+          </label>
+          ${(logFilters.from || logFilters.to) ? `<button type="button" class="btn-secondary log-date-clear" id="onz-filter-date-clear">${fi('cross', 'r')} Clear dates</button>` : ''}
           <button type="button" class="btn-secondary" id="onz-refresh-btn">${fi('refresh', 'r')} Refresh</button>
         </div>
         <div class="row-count">${fi('list', 'r')} ${rows.length} of ${records.length} record${records.length === 1 ? '' : 's'}</div>
@@ -2484,6 +2500,13 @@
     });
 
     if (fstat) fstat.addEventListener('change', (e) => { logFilters.status = e.target.value; rerenderPanelOnly(); });
+
+    const dFrom = document.getElementById('onz-filter-from');
+    const dTo = document.getElementById('onz-filter-to');
+    if (dFrom) dFrom.addEventListener('change', (e) => { logFilters.from = e.target.value; rerenderPanelOnly(); });
+    if (dTo) dTo.addEventListener('change', (e) => { logFilters.to = e.target.value; rerenderPanelOnly(); });
+    const dClear = document.getElementById('onz-filter-date-clear');
+    if (dClear) dClear.addEventListener('click', () => { logFilters.from = ''; logFilters.to = ''; rerenderPanelOnly(); });
 
     document.querySelectorAll('[data-open]').forEach(card => {
       card.addEventListener('click', () => openDetailModal(card.dataset.open));
