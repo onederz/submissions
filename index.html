@@ -1270,6 +1270,8 @@
       e.preventDefault();
       if (input.value === APP_PASSWORD) {
         setAuthed();
+        // always start at the category picker after entering the password
+        try { localStorage.removeItem(TOPIC_STORAGE_KEY); } catch (err) {}
         boot();
       } else {
         error.textContent = 'Incorrect password, try again.';
